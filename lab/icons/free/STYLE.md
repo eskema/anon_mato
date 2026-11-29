@@ -120,3 +120,69 @@ Known weak spots in v1 (from its director): kelp (flame-like ribbons), rope
 stone, nothing says "strike"), herbs (a plus sign), water vs river (differ only
 by one line at 16px), peak (a near-twin of mountain plus a sparkle), oysters,
 cord. Fruit, crabs, eggs, fish and plain are solid but conventional.
+
+---
+
+# VERSION 3 — v2 made to read small
+
+The user's verdict on v2 (2026-11-14): *"i like v2 more in general except that
+it reads worse at tiny sizes, but i like the uniqueness and the details it
+has."* Liked as they are: v2's marsh, forest, fruit, roots and crabs. Preferred
+from v1: the log (wood) and the branch.
+
+So v3 (`families/land3.mjs`, `forage3.mjs`, `quarry3.mjs`) is v2 redrawn for
+16 and 24px, not a new style. Those seven icons are imported from the v1/v2
+files untouched, and so are mountain, peak and rock. The rest keep v2's
+subject and its detail. `fv3.mjs` holds the helpers v1 and v2 each kept
+privately.
+
+## What goes wrong small, and the rule for it
+
+At 16px one pixel is 0.125 of the unit frame; at 24px it is 0.083.
+
+- **A gap under ~0.14 closes; a part under ~0.25 has no shape.** Fewer and
+  larger parts. Let the subject fill the frame. Keep a prop only if it is big.
+- **Hatch goes flat grey.** Use it only inside a pen outline or against solid
+  ink, never as the tone of a large dome (it reads as thatch).
+- **The thin pen on paper is fuzz.** Put detail *into* ink as paper cuts
+  (`pt`, `ps`): it fades out cleanly instead of muddying the edge.
+- **Stacked horizontals need room.** Three lines in 0.5 of height fuse (v2's
+  river); give each band about 0.3.
+
+Shapes that read as something else when small: a dome on a flat base is a
+hut; a cube with dots is a die; leaves fanned from one point are a hemp leaf;
+pointed pieces round a centre are foliage; a ring with a tail is a snail or a
+Q; a blunt hatched oblong is a pine cone or a grub.
+
+## Tools
+
+`node look.mjs <spec …>` → `out/<name>.png`: each icon large, then its **true**
+16 and 24px rasters enlarged with hard pixels, on paper and on ink. A spec is
+a family (`land3`), a family with keys (`land2:marsh,forest`) or a module
+(`cand3/land.mjs`). `--small --blind --shuffle <seed>` makes a numbered sheet
+for a naming test. It leaves PNGs in `out/`; delete them when done.
+
+`cand3/` holds every candidate of the round. `families/alt3.mjs` picks the
+runners-up from it; `node gallery.mjs v3` shows them as the page's last
+section, after the 31.
+
+## How it was checked
+
+Fresh readers who had seen nothing else were handed one numbered sheet each.
+Two tests: **cold** (say what each icon is) and **matching** (assign the 31
+names, each once). Single runs are noisy: the same drawing was called a
+mountain peak in one run and a campfire in another, and one wrong guess in a
+matching run pulls several others with it.
+
+| | v2 | v3 |
+| --- | --- | --- |
+| matching, 24px | 29 / 31 | 31 / 31 |
+| matching, 16px | 11 / 31 | 24 / 31 |
+| cold, 24px | 12 / 31 | 23 / 31 |
+| cold, 16px | 8 / 31 | 12 / 31 (first pass) |
+
+The cold figures for v3 are from before the last two redraws (plants, shard).
+Still failing cold in v3: roots (a clay pot, every time; it is v2's drawing
+and one the user likes), crusher (a pine cone), herbs (a cattail), rock (a
+hut in three readings of five; also v2's drawing). All four are matched
+correctly at 24px once the names are shown.

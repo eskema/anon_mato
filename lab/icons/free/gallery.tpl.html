@@ -91,7 +91,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); backdrop-filter: blur(3px); }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
 const ic = (g, cls = "ic", extra = "") => `<svg class="${cls}" viewBox="-1 -1 2 2" aria-hidden="true">${extra}${g}</svg>`
 const total = FAMS.reduce((s, f) => s + f.items.length, 0)
-document.getElementById("lede").textContent = `${total} icons with no lattice: circles, arcs and lines at any angle, all in one pen, with solid and hatch as the only other tones. Click one for a close-up; "${CMP_LABEL}" shows the earlier version next to each.`
+document.getElementById("lede").textContent = typeof LEDE === "string" ? LEDE : `${total} icons with no lattice: circles, arcs and lines at any angle, all in one pen, with solid and hatch as the only other tones. Click one for a close-up; "${CMP_LABEL}" shows the earlier version next to each.`
 const flat = []
 const root = document.getElementById("fams")
 FAMS.forEach(f => {
