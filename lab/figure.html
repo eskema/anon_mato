@@ -1,18 +1,25 @@
 <!doctype html>
 <!-- FIGURE LAB — the articulated figure (lib/figure.js) on a stage that
-     fills the window. Every part of the figure has a dot; click one and a
+     fills the window, in up to three panes: the front, the figure from its
+     left side down the stage's left third, and from the top over the front,
+     a quarter high. No pane crops its figure. The body is in the round — the
+     cube head, the 3D hexes, the belly half deep and the butt full behind
+     and the belly's depth in front (the strip's belly and butt) — and the strip's TILT turns the front's camera
+     toward the top, as the map's will. The side and top close down to their
+     names — the top's on the line over the panes, the side's at the bottom
+     left — and the front takes their room. No lines divide the panes. Every part of the figure has a dot; click one and a
      small card opens beside the figure with that part's sliders only — a
      ball joint's x, y and twist, a hinge's bend, a bone's length, and at the
      wrist the hand's opening. A picked joint shows its reach: the sphere its
      node travels, dashed, and on it the path of each of its turns; pull the
      node over the sphere (shift for its far half). A bone's dot stretches
-     it. The GALLERY along the foot keeps poses by name: click one to load
+     it. The GALLERY, over the side as high as the top, keeps poses by name: click one to load
      it, "+ save" keeps the stage's. One strip in the corner holds the rest,
      by MODE: BUILD (mirror, under, the dots, the paint, the line) or ANIMATE
      (play the loop between the gallery's A and B on the quart ease), and
-     the JSON in and out. The stage is a camera like the map's: the wheel
-     zooms about the pointer, dragging empty paper pans; "side view" turns
-     it to the figure's left side, to see depth. Tune → copy → paste
+     the JSON in and out. The stage is a camera like the map's, one for all
+     three panes so they stay lined up: the wheel zooms about the pointer,
+     dragging empty paper pans. Every pane picks and pulls. Tune → copy → paste
      in chat; the pose is ported into the game as data. -->
 <html lang="en">
 <head>
@@ -40,22 +47,26 @@
     #strip label { color: var(--dim); }
     #strip .k { font-weight: 600; }
     #strip .sep { width: 1px; height: 17px; background: var(--hair); }
-    #weight { width: 70px; }
+    #weight, #tilt, #belly, #butt { width: 70px; }
     .v { text-align: right; font-variant-numeric: tabular-nums; min-width: 4ch; }
     #status { color: var(--dim); min-width: 7ch; }
-    /* the gallery: a tile per kept pose along the stage's foot */
+    /* the top's name, one line under the strip at the right; the side's, at the stage's bottom left */
+    #panes { position: absolute; left: 0; right: 0; display: grid; pointer-events: none; }
+    #panes > * { justify-self: end; padding: 4px 10px; color: var(--dim); pointer-events: auto; }
+    #sidetog { position: absolute; left: 0; bottom: 0; padding: 4px 10px; color: var(--dim); }
+    /* the gallery: a tile per kept pose, over the side pane (laid by layGallery),
+       with no paper of its own — the figures show through it */
     #gallery {
-      position: absolute; left: 0; bottom: 0;
-      display: grid;
-      background: var(--surface);
-      border-top: 1px solid var(--hair); border-right: 1px solid var(--hair);
+      position: absolute; left: 0; box-sizing: border-box;
+      display: grid; align-content: start; overflow-y: auto;
+      pointer-events: none;
     }
     .tile {
       position: relative; box-sizing: border-box;
       display: grid; justify-items: center; align-content: start; gap: 2px;
-      padding: 4px 6px; cursor: pointer;
+      padding: 4px 6px; cursor: pointer; pointer-events: auto;
       border: 0; border-right: 1px solid var(--hair); border-bottom: 1px solid var(--hair);
-      background: var(--surface);
+      background: transparent;
     }
     .tile canvas { width: 64px; height: 64px; display: block; }
     .tile .name { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -90,9 +101,6 @@
       <button class="atab" data-mode="build">build</button>
       <button class="atab" data-mode="animate">animate</button>
     </nav>
-    <span class="grp">
-      <label title="see the figure from its left side"><input type="checkbox" id="side" /> side view</label>
-    </span>
     <span id="build" class="grp">
       <label><input type="checkbox" id="mirror" /> mirror</label>
       <label><input type="checkbox" id="under" /> under</label>
@@ -100,6 +108,14 @@
       <label><input type="checkbox" id="paint" /> paint</label>
       <label>line <input type="range" id="weight" min="0.04" max="0.2" step="0.01" /></label>
       <span id="weightv" class="v"></span>
+      <span class="sep"></span>
+      <label>tilt <input type="range" id="tilt" min="0" max="90" step="1" /></label>
+      <span id="tiltv" class="v"></span>
+      <label title="the front pane seen from the game's eye: nearer parts bigger"><input type="checkbox" id="persp" /> perspective</label>
+      <label>belly <input type="range" id="belly" min="0" max="1.5" step="0.05" /></label>
+      <span id="bellyv" class="v"></span>
+      <label>butt <input type="range" id="butt" min="0" max="1.5" step="0.05" /></label>
+      <span id="buttv" class="v"></span>
     </span>
     <span id="animate" class="grp" hidden>
       <button id="play" class="primary">play</button>
@@ -111,6 +127,10 @@
       <span id="status"></span>
     </span>
   </div>
+  <div id="panes">
+    <label title="the figure from above"><input type="checkbox" id="vtop" /> top</label>
+  </div>
+  <label id="sidetog" title="the figure from its left side"><input type="checkbox" id="vside" /> side</label>
   <div id="gallery"></div>
   <div id="card" hidden></div>
   <script type="module" src="./figure.js"></script>

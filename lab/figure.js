@@ -4,9 +4,9 @@
 // stage or slide it in its card, keep poses in the gallery, pick two as A
 // and B and let the loop run between them. The JSON goes out to the
 // clipboard and comes back from it — nothing on the page holds it.
-import { SKELETON, POSES, LIMBS, JOINTS, AXES, RANGE, FOLD, HAND_OPEN, kindOf, mixPose, figureJoints, drawFigure, jointTurn, turn, viewOf } from "../lib/figure.js"
+import { SKELETON, POSES, LIMBS, JOINTS, AXES, RANGE, FOLD, HAND_OPEN, kindOf, mixPose, figureJoints, drawFigure, jointTurn, turn, VIEWS, tiltView, onView, FIG_EYE } from "../lib/figure.js"
 import { KEYS } from "../lib/keys.js"
-import { zoomAt } from "../lib/zoom.js"
+import { ZOOM_RATE } from "../lib/zoom.js"
 
 const INK = "#1b1b1b"
 const PAPER = "#f2f1ee"
@@ -33,8 +33,12 @@ const state = {
   joints: true, // the dots
   paint: true, // the picked part in the accent
   mode: "build",
-  side: false, // the stage seen from the figure's left side, not its front
-  cam: null // the stage's camera, as the map's: { x, y, s } — the head-radii point at the stage's centre, and pixels per head radius
+  views: { side: true, top: true }, // the side and top panes, shown or not (the front always is)
+  tilt: 0, // the front pane's camera, turned toward the top: 0 the front, 90 straight above
+  persp: false, // …and seen in perspective, from the game's eye (FIG_EYE), or flat
+  bellyDepth: 0.5, // the body in the round: the belly's depth, of a full hex's…
+  buttDepth: 1, // …and the butt's behind (in front it meets the belly)
+  cam: null // the stage's camera: { x, y, z, s } — the figure point (head radii) at every pane's centre, and pixels per head radius
 }
 try {
   const saved = JSON.parse(localStorage.getItem(KEYS.labFigure) || "null")
@@ -45,6 +49,10 @@ try {
   }
   state.skel = { ...SKELETON, ...state.skel }
   for (const k of Object.keys(state.skel)) if (!(k in SKELETON)) delete state.skel[k] // lengths and ranges since dropped (the palm, the old ankle and wrist)
+  delete state.side // the one view at a time, before the panes
+  delete state.belly // the belly and butt as offsets, before their depths
+  delete state.butt
+  if (state.cam) state.cam.z ??= 0
 } catch {}
 const save = () => {
   try {
@@ -53,7 +61,7 @@ const save = () => {
 }
 let playing = false
 // the camera starts on the standing figure's middle, a head radius 24px
-if (!state.cam) state.cam = { x: 0, y: figureJoints(POSES.stand, SKELETON, 1).mid, s: 24 }
+if (!state.cam) state.cam = { x: 0, y: figureJoints(POSES.stand, SKELETON, 1).mid, z: 0, s: 24 }
 const ZOOM = [6, 240] // pixels per head radius, at the least and the most
 
 // ── the parts ───────────────────────────────────────────────────────────
@@ -95,16 +103,24 @@ const isJoint = part => !!RANGE[part]
 // a joint's rig on the figure `j`: where it is, the frame it turns in, the reach of what it turns
 const rigOf = (j, limb, part) => j.rig[limb][JOINTS[kindOf(limb)].indexOf(part)]
 const valsOf = (limb, part) => RANGE[part].map((_, i) => state.pose[limb][part]?.[i] ?? 0)
-// the stage's view: its yaw, and a figure point (three dimensions) on the screen
-const yaw = () => (state.side ? 90 : 0)
-const view = () => viewOf(yaw())
-const onScreen = p => [dot(p, view().side), p[1]]
+// THE PANES: the figure from the front, from its left side and from the
+// top — the side down the stage's left, the top over the front. The side
+// and top can be closed, down to their names on the one line over the
+// panes, and the front takes their room. One camera serves them all, a
+// point in the figure's own three dimensions, so the views stay lined up:
+// front and side share their heights, front and top their widths.
+const PANES = ["front", "side", "top"]
+const paneOn = i => i === 0 || !!state.views[PANES[i]]
+// a pane's view: the front's turned by the tilt
+const viewOf = i => (i === 0 ? tiltView(state.tilt, state.persp ? FIG_EYE : 0) : VIEWS[PANES[i]])
+// the body in the round, as the strip sets it
+const solid = () => ({ belly: state.bellyDepth, butt: state.buttDepth })
 // where a joint's NODE — the far end of what it turns — lands for values
-// `v`: on the screen, and how far it leans toward the eye
-const nodeAt = (rg, part, v) => {
+// `v` in the view `V`: on the screen, and how far it leans toward the eye
+const nodeAt = (V, rg, part, v) => {
   const a = jointTurn(rg.F, part, v).along
-  const [sx, sy] = onScreen([rg.at[0] + a[0] * rg.R, rg.at[1] + a[1] * rg.R, rg.at[2] + a[2] * rg.R])
-  return [sx, sy, dot(a, view().depth)]
+  const [sx, sy] = onView(V, [rg.at[0] + a[0] * rg.R, rg.at[1] + a[1] * rg.R, rg.at[2] + a[2] * rg.R], state.cam.s)
+  return [sx, sy, dot(a, V.depth)]
 }
 // the pick: `hot` is under the pointer, `sel` was clicked — each { limb, part }
 let hot = null
@@ -115,12 +131,56 @@ const same = (a, limb, part) => !!a && a.part === part && (a.limb === limb || (s
 const canvas = $("stage")
 const ctx = canvas.getContext("2d")
 let loopT0 = 0
-let grab = null // what is being pulled
-let pan = null // …or the stage being dragged: { last, moved }
-let placed = null // where the figure last drew: { x, y, r, j }
+let grab = null // what is being pulled, and in which pane
+let pan = null // …or the stage being dragged: { last, moved, pane }
+let placed = [] // per pane, where the figure last drew: { V, x, y, r, j } — null where the pane is hidden
+let cardPane = 0 // the pane the card sits by: the one its part was picked in
 let placeCard = true // the card is set beside the figure on the next frame
 const HIT = 12 // a dot's grab radius, css px
 const findPose = name => state.gallery.find(g => g.name === name)?.pose
+// THE LAYOUT, under the names' line: the side a third of the width and the
+// top a quarter of the height while open, the front the rest — and over the
+// side, as high as the top, the gallery (`q` its foot). Per pane its
+// `rect` [x, y, w, h] and its `mid`, where the camera's point lands — the
+// front's centre, the top's straight above it, the side's level with it.
+// No pane crops its figure: each draws over the others where it reaches.
+function layout() {
+  const W = canvas.clientWidth
+  const H = canvas.clientHeight
+  const y0 = panesEl.offsetTop + panesEl.offsetHeight
+  const xs = paneOn(1) ? W / 3 : 0 // the side's right edge
+  const q = y0 + (H - y0) / 4 // a quarter down: the gallery's foot over the side…
+  const ys = paneOn(2) ? q : y0 // …and the top's
+  const fx = (xs + W) / 2
+  const fy = (ys + H) / 2
+  return {
+    y0,
+    xs,
+    ys,
+    q,
+    panes: [
+      { rect: [xs, ys, W - xs, H - ys], mid: [fx, fy] },
+      { rect: [0, q, xs, H - q], mid: [xs / 2, fy] },
+      { rect: [xs, y0, W - xs, ys - y0], mid: [fx, (y0 + ys) / 2] }
+    ]
+  }
+}
+const inRect = ([x, y, w, h], mx, my) => mx >= x && mx < x + w && my >= y && my < y + h
+// the open pane under a stage point — the front where there is none
+const paneAt = (mx, my) => {
+  const i = layout().panes.findIndex((p, i) => paneOn(i) && inRect(p.rect, mx, my))
+  return i < 0 ? 0 : i
+}
+// the camera moved along a pane's screen: `dx` right and `dy` down, in head radii
+const shiftCam = (V, dx, dy) => {
+  const c = state.cam
+  c.x += V.right[0] * dx + V.down[0] * dy
+  c.y += V.right[1] * dx + V.down[1] * dy
+  c.z += V.right[2] * dx + V.down[2] * dy
+}
+// the panes' names, on one line under the strip: the side's at the left, the top's at the right
+const panesEl = $("panes")
+const layPanes = () => (panesEl.style.top = $("strip").offsetHeight + "px")
 
 function frame(now) {
   const dpr = window.devicePixelRatio || 1
@@ -130,6 +190,7 @@ function frame(now) {
     canvas.width = Math.round(w * dpr)
     canvas.height = Math.round(h * dpr)
     placeCard = true
+    layPanes()
     layGallery()
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -151,17 +212,32 @@ function frame(now) {
     else k = 0
     pose = mixPose(A, B, k)
   }
-  // the figure through the camera: the head's centre where the camera puts it
+  // the figure in each shown pane, through the camera, held to its pane
   const r = state.cam.s
-  const j = figureJoints(pose, state.skel, r, yaw())
-  const x = w / 2 - state.cam.x * r
-  const y = h / 2 - state.cam.y * r
   const weight = Math.max(1.5, r * state.weight)
-  drawFigure(ctx, x, y, r, INK, PAPER, weight, pose, state.skel, 1, 1, yaw())
-  placed = { x, y, r, j }
+  const lay = layout()
+  placed = PANES.map((name, i) => {
+    if (!paneOn(i)) return null
+    const V = viewOf(i)
+    const { mid } = lay.panes[i]
+    const [cx, cy] = onView(V, [state.cam.x, state.cam.y, state.cam.z])
+    return { V, x: mid[0] - cx * r, y: mid[1] - cy * r, r, j: figureJoints(pose, state.skel, r, V) }
+  })
+  // the side's and the top's figures first and the front's over them, so
+  // where they meet the main view stays whole; the dots over every figure
+  for (const i of [1, 2, 0]) {
+    const P = placed[i]
+    if (P) drawFigure(ctx, P.x, P.y, r, INK, PAPER, weight, pose, state.skel, 1, 1, P.V, solid())
+  }
+  if (!playing) for (const P of placed) if (P) marks(P, weight)
   if (placeCard) setCard()
-  if (playing) return requestAnimationFrame(frame)
-  // the picked part, painted over in the accent
+  requestAnimationFrame(frame)
+}
+
+// on one pane's figure: the picked part painted over in the accent, the
+// picked joint's reach, and the dots
+function marks(P, weight) {
+  const { x, y, r, j } = P
   if (state.paint && sel) {
     ctx.strokeStyle = ACCENT
     ctx.lineWidth = weight
@@ -176,8 +252,7 @@ function frame(now) {
     }
     ctx.stroke()
   }
-  // the picked joint's reach, on the sphere its node travels
-  if (sel && isJoint(sel.part)) drawReach(j, sel.limb, sel.part, x, y)
+  if (sel && isJoint(sel.part)) drawReach(P, sel.limb, sel.part)
   // the dots: one per part, the hot one wide, the picked one filled
   if (state.joints) {
     ctx.lineWidth = 1
@@ -195,7 +270,6 @@ function frame(now) {
     }
     ctx.globalAlpha = 1
   }
-  requestAnimationFrame(frame)
 }
 
 // THE REACH: the sphere the joint's node can travel, as a faint dashed
@@ -203,10 +277,11 @@ function frame(now) {
 // node through its whole range, the other values held. The near half of a
 // path draws strong, the far half faint, so the sphere reads in depth. The
 // node itself gets a ring: pull it over the sphere.
-function drawReach(j, limb, part, x, y) {
+function drawReach(P, limb, part) {
+  const { V, j, x, y } = P
   const rg = rigOf(j, limb, part)
   const v = valsOf(limb, part)
-  const [ax, ay] = onScreen(rg.at)
+  const [ax, ay] = onView(V, rg.at, state.cam.s)
   const cx = x + ax
   const cy = y + ay
   ctx.lineWidth = 1
@@ -223,7 +298,7 @@ function drawReach(j, limb, part, x, y) {
     for (let a = lo; a <= hi + 1e-9; a += Math.max(1, (hi - lo) / 90)) {
       const u = [...v]
       u[axis] = Math.min(a, hi)
-      pts.push(nodeAt(rg, part, u))
+      pts.push(nodeAt(V, rg, part, u))
     }
     let run = []
     let near = null
@@ -270,7 +345,7 @@ function drawReach(j, limb, part, x, y) {
   ctx.setLineDash([])
   ctx.lineDashOffset = 0
   // the node's ring
-  const n = nodeAt(rg, part, v)
+  const n = nodeAt(V, rg, part, v)
   ctx.globalAlpha = 1
   ctx.lineWidth = 1.5
   ctx.beginPath()
@@ -284,24 +359,28 @@ function drawReach(j, limb, part, x, y) {
 // its sphere (on the half it is on, toward the eye or away — hold shift for
 // the other), and the joint takes the values that put it there, held to its
 // reach; a hinge's node keeps to its one fold. A BONE stretches to where the
-// pointer stands along its line. Both work in either view.
+// pointer stands along its line. Both work in every pane.
 const partAt = (mx, my) => {
-  if (!placed || playing) return null
-  // the picked joint's node ring first
-  if (sel && isJoint(sel.part)) {
-    for (const limb of LIMBS) {
-      if (!same(sel, limb, sel.part)) continue
-      const n = nodeAt(rigOf(placed.j, limb, sel.part), sel.part, valsOf(limb, sel.part))
-      if (Math.hypot(placed.x + n[0] - mx, placed.y + n[1] - my) <= HIT) return { limb, part: sel.part, d: 0 }
-    }
-  }
-  if (!state.joints) return null
+  if (playing) return null
+  // every pane's figure, wherever it reaches: the picked joint's node ring
+  // first, then the nearest dot
   let best = null
-  for (const limb of LIMBS)
-    for (const [part, p] of Object.entries(partsOf(placed.j, limb))) {
-      const d = Math.hypot(placed.x + p.at[0] - mx, placed.y + p.at[1] - my)
-      if (d <= HIT && (!best || d < best.d)) best = { limb, part, d }
+  placed.forEach((P, pane) => {
+    if (!P) return
+    if (sel && isJoint(sel.part)) {
+      for (const limb of LIMBS) {
+        if (!same(sel, limb, sel.part)) continue
+        const n = nodeAt(P.V, rigOf(P.j, limb, sel.part), sel.part, valsOf(limb, sel.part))
+        if (Math.hypot(P.x + n[0] - mx, P.y + n[1] - my) <= HIT && !best?.ring) best = { limb, part: sel.part, d: 0, pane, ring: true }
+      }
     }
+    if (!state.joints || best?.ring) return
+    for (const limb of LIMBS)
+      for (const [part, p] of Object.entries(partsOf(P.j, limb))) {
+        const d = Math.hypot(P.x + p.at[0] - mx, P.y + p.at[1] - my)
+        if (d <= HIT && (!best || d < best.d)) best = { limb, part, d, pane }
+      }
+  })
   return best
 }
 const pointer = e => {
@@ -325,13 +404,19 @@ function aim(rg, part, w, cur) {
   }
   return [Math.round(best.x), Math.round(best.y)]
 }
-// the wheel zooms about the pointer, as the map's does
+// the wheel zooms about the pointer, as the map's does: the figure point
+// under it holds still in its pane, and the other panes follow
 canvas.addEventListener(
   "wheel",
   e => {
     e.preventDefault()
     const [mx, my] = pointer(e)
-    state.cam = zoomAt(state.cam, { x: mx, y: my }, { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 }, e.deltaY, ZOOM[0], ZOOM[1])
+    const pane = paneAt(mx, my)
+    const [px, py] = layout().panes[pane].mid
+    const s = clamp(state.cam.s * Math.pow(ZOOM_RATE, -e.deltaY), ZOOM)
+    const k = 1 / state.cam.s - 1 / s
+    shiftCam(viewOf(pane), (mx - px) * k, (my - py) * k)
+    state.cam.s = s
     placeCard = true
     save()
   },
@@ -341,16 +426,21 @@ canvas.addEventListener("pointerdown", e => {
   const [mx, my] = pointer(e)
   const g = partAt(mx, my)
   if (!g) {
-    pan = { last: [mx, my], moved: false } // empty stage: drag to pan, a plain click clears the pick
+    pan = { last: [mx, my], moved: false, pane: paneAt(mx, my) } // empty stage: drag to pan, a plain click clears the pick
     canvas.classList.add("grab")
     canvas.setPointerCapture(e.pointerId)
     return
   }
-  grab = { limb: g.limb, part: g.part, from: [mx, my] }
+  const P = placed[g.pane]
+  grab = { limb: g.limb, part: g.part, from: [mx, my], pane: g.pane }
   if (isJoint(g.part)) {
-    const n = nodeAt(rigOf(placed.j, g.limb, g.part), g.part, valsOf(g.limb, g.part))
+    const n = nodeAt(P.V, rigOf(P.j, g.limb, g.part), g.part, valsOf(g.limb, g.part))
     grab.node = [n[0], n[1]] // where the node stood, in the figure's px
     grab.side = n[2] < -0.02 ? -1 : 1 // the half of the sphere it is on
+  }
+  if (g.pane !== cardPane) {
+    cardPane = g.pane
+    placeCard = true
   }
   if (!same(sel, g.limb, g.part) || sel.limb !== g.limb) pick({ limb: g.limb, part: g.part })
   canvas.classList.add("grab")
@@ -361,8 +451,7 @@ canvas.addEventListener("pointermove", e => {
   if (pan) {
     const [lx, ly] = pan.last
     if (Math.hypot(mx - lx, my - ly) > 2) pan.moved = true
-    state.cam.x -= (mx - lx) / state.cam.s
-    state.cam.y -= (my - ly) / state.cam.s
+    shiftCam(viewOf(pan.pane), -(mx - lx) / state.cam.s, -(my - ly) / state.cam.s)
     pan.last = [mx, my]
     placeCard = true
     return
@@ -373,9 +462,12 @@ canvas.addEventListener("pointermove", e => {
     canvas.classList.toggle("near", !!near)
     return
   }
+  const P = placed[grab.pane]
+  if (!P) return
+  const { V } = P
   const { limb, part } = grab
   if (isJoint(part)) {
-    const rg = rigOf(placed.j, limb, part)
+    const rg = rigOf(P.j, limb, part)
     const tx = grab.node[0] + mx - grab.from[0] // where the node is pulled to, in the figure's px
     const ty = grab.node[1] + my - grab.from[1]
     const cur = valsOf(limb, part)
@@ -384,13 +476,13 @@ canvas.addEventListener("pointermove", e => {
       let best = null
       const [lo, hi] = RANGE[part][0]
       for (let b = lo; b <= hi; b++) {
-        const n = nodeAt(rg, part, [b])
+        const n = nodeAt(V, rg, part, [b])
         const d = (n[0] - tx) ** 2 + (n[1] - ty) ** 2 + 0.05 * (b - cur[0]) ** 2
         if (!best || d < best.d) best = { b, d }
       }
       setJoint(limb, part, 0, best.b)
     } else {
-      const [cx, cy] = onScreen(rg.at)
+      const [cx, cy] = onView(V, rg.at, state.cam.s)
       let vx = (tx - cx) / rg.R
       let vy = (ty - cy) / rg.R
       const d2 = vx * vx + vy * vy
@@ -401,22 +493,21 @@ canvas.addEventListener("pointermove", e => {
       const half = e.shiftKey ? -grab.side : grab.side
       const vz = half * Math.sqrt(Math.max(0, 1 - vx * vx - vy * vy))
       // the screen's right, down and toward the eye, back in the figure's own terms
-      const V = view()
-      const wv = [0, 1, 2].map(i => V.side[i] * vx + (i === 1 ? vy : 0) + V.depth[i] * vz)
+      const wv = [0, 1, 2].map(i => V.right[i] * vx + V.down[i] * vy + V.depth[i] * vz)
       const [ax, ay] = aim(rg, part, wv, cur)
       setJoint(limb, part, 0, ax)
       setJoint(limb, part, 1, ay)
     }
   } else {
-    const p = partsOf(placed.j, limb)[part]
+    const p = partsOf(P.j, limb)[part]
     const key = BONE[part]
     const [a, b] = p.seg[0]
-    const [sx, sy] = [placed.x + p.start[0], placed.y + p.start[1]]
+    const [sx, sy] = [P.x + p.start[0], P.y + p.start[1]]
     const len = Math.hypot(b[0] - a[0], b[1] - a[1])
     // along the bone's line where it has one; straight out from its start where it is still nothing
     const along = len > 0.5 ? ((mx - sx) * (b[0] - a[0]) + (my - sy) * (b[1] - a[1])) / len : Math.hypot(mx - sx, my - sy)
     const step = LONG.includes(key) ? 0.1 : 0.05
-    state.skel[key] = +clamp(Math.round((along * p.scale) / placed.r / step) * step, boneBounds(key)).toFixed(2)
+    state.skel[key] = +clamp(Math.round((along * p.scale) / P.r / step) * step, boneBounds(key)).toFixed(2)
   }
   sync()
   save()
@@ -512,28 +603,30 @@ function fillCard() {
     cardRow("length", lo, hi, LONG.includes(key) ? 0.1 : 0.05, () => state.skel[key], v => (state.skel[key] = v))
   }
 }
-// the card beside the figure, level with the part: out past the figure on
-// the part's own side, kept inside the stage, under the strip and over the
-// gallery. Set when the pick, the camera or the stage changes — not while
+// the card beside the figure in the pane the part was picked in, level
+// with the part: out past the figure on the part's own side, kept inside the
+// stage, under the panes' names and over the gallery. Set when the pick, the camera or the stage changes — not while
 // you slide, so it holds still under the pointer.
 function setCard() {
   placeCard = false
-  if (!sel || playing || !placed) {
+  if (!placed[cardPane]) cardPane = 0
+  const P = placed[cardPane]
+  if (!sel || playing || !P) {
     card.hidden = true
     return
   }
   card.hidden = false
-  const p = partsOf(placed.j, sel.limb)[sel.part]
+  const p = partsOf(P.j, sel.limb)[sel.part]
   const anchor = p.start || p.at
   const W = canvas.clientWidth
   const H = canvas.clientHeight
   const cw = card.offsetWidth
   const ch = card.offsetHeight
   const gap = 24
-  const x = sel.limb[0] === "l" ? placed.x + placed.j.left - gap - cw : placed.x + placed.j.right + gap
-  const y = placed.y + anchor[1] - ch / 2
-  const top = $("strip").offsetHeight + 8
-  const bottom = H - $("gallery").offsetHeight - ch - 8
+  const x = sel.limb[0] === "l" ? P.x + P.j.left - gap - cw : P.x + P.j.right + gap
+  const y = P.y + anchor[1] - ch / 2
+  const top = panesEl.offsetTop + panesEl.offsetHeight + 8
+  const bottom = H - ch - 8
   card.style.left = clamp(x, [8, Math.max(8, W - cw - 8)]) + "px"
   card.style.top = clamp(y, [top, Math.max(top, bottom)]) + "px"
 }
@@ -555,11 +648,9 @@ function drawThumb(c, pose) {
   c.height = THUMB * dpr
   const g = c.getContext("2d")
   g.setTransform(dpr, 0, 0, dpr, 0, 0)
-  g.fillStyle = PAPER
-  g.fillRect(0, 0, THUMB, THUMB)
   const j1 = figureJoints(pose, state.skel, 1)
   const r = Math.min((THUMB - 8) / (j1.bottom - j1.top), (THUMB - 8) / (j1.right - j1.left))
-  drawFigure(g, THUMB / 2 - ((j1.left + j1.right) / 2) * r, THUMB / 2 - j1.mid * r, r, INK, PAPER, Math.max(1, r * state.weight), pose, state.skel, 1, 1)
+  drawFigure(g, THUMB / 2 - ((j1.left + j1.right) / 2) * r, THUMB / 2 - j1.mid * r, r, INK, PAPER, Math.max(1, r * state.weight), pose, state.skel, 1, 1, VIEWS.front, solid())
 }
 function fillGallery() {
   gallery.replaceChildren()
@@ -632,10 +723,14 @@ function fillGallery() {
   placeCard = true
 }
 // the tiles run along the stage's foot, in as many rows as the width needs
+// the gallery's block: the stage's left third, from the names' line down to a quarter
 function layGallery() {
-  const n = state.gallery.length + 1
-  const cols = Math.max(1, Math.min(n, Math.floor(canvas.clientWidth / TILE)))
-  gallery.style.gridTemplateColumns = `repeat(${cols}, ${TILE}px)`
+  const { y0, q } = layout()
+  const w = canvas.clientWidth / 3
+  gallery.style.top = y0 + "px"
+  gallery.style.width = w + "px"
+  gallery.style.height = q - y0 + "px"
+  gallery.style.gridTemplateColumns = `repeat(${Math.max(1, Math.floor(w / TILE))}, ${TILE}px)`
 }
 const drawThumbs = () => thumbs.forEach(([c, pose]) => drawThumb(c, pose))
 
@@ -666,10 +761,12 @@ bindCheck("joints", () => state.joints, v => {
   if (!v) pick(null)
 })
 bindCheck("paint", () => state.paint, v => (state.paint = v))
-bindCheck("side", () => state.side, v => {
-  state.side = v
-  placeCard = true
-})
+bindCheck("persp", () => !!state.persp, v => (state.persp = v))
+for (const name of ["side", "top"])
+  bindCheck("v" + name, () => !!state.views[name], v => {
+    state.views[name] = v
+    placeCard = true
+  })
 {
   const el = $("weight")
   const val = $("weightv")
@@ -681,6 +778,21 @@ bindCheck("side", () => state.side, v => {
   stripSync.push(() => {
     el.value = state.weight
     val.textContent = fmt(state.weight, 0.01)
+  })
+}
+
+// the camera's tilt and the body's round, each a slider and its value
+for (const [id, key, step] of [["tilt", "tilt", 1], ["belly", "bellyDepth", 0.05], ["butt", "buttDepth", 0.05]]) {
+  const el = $(id)
+  const val = $(id + "v")
+  el.addEventListener("input", () => {
+    state[key] = +el.value
+    sync()
+    save()
+  })
+  stripSync.push(() => {
+    el.value = state[key]
+    val.textContent = fmt(state[key], step)
   })
 }
 
@@ -736,7 +848,7 @@ const round = p => {
   return out
 }
 const toJson = () =>
-  JSON.stringify({ pose: round(state.pose), skel: state.skel, weight: state.weight, gallery: state.gallery.map(g => ({ name: g.name, pose: round(g.pose) })), A: state.A, B: state.B })
+  JSON.stringify({ pose: round(state.pose), skel: state.skel, weight: state.weight, body: solid(), gallery: state.gallery.map(g => ({ name: g.name, pose: round(g.pose) })), A: state.A, B: state.B })
 $("copy").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(toJson())
@@ -757,6 +869,7 @@ $("paste").addEventListener("click", async () => {
     if (o.pose) state.pose = o.pose
     if (o.skel) state.skel = { ...state.skel, ...o.skel }
     if (o.weight) state.weight = o.weight
+    if (o.body) Object.assign(state, { bellyDepth: o.body.belly ?? state.bellyDepth, buttDepth: o.body.butt ?? state.buttDepth })
     if (Array.isArray(o.gallery)) state.gallery = o.gallery
     if (typeof o.A === "string") state.A = o.A
     if (typeof o.B === "string") state.B = o.B
