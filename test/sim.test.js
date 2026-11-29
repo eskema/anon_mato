@@ -54,8 +54,7 @@ import {
   COOK_KIND_MIN,
   COOK_SERVING_MIN,
   COOK_SERVINGS,
-  FUEL_COOKS,
-  FUEL,
+  FUELS,
   COOK_FUEL,
   COOK_MULT,
   MEAL_SHELF_MIN,
@@ -70,6 +69,8 @@ import {
   PLACE_CAP,
   edgesForLevel
 } from "../lib/sim.js"
+const FUEL = "branches" // the tests cook on branches
+const FUEL_COOKS = FUELS[FUEL]
 import { DIRS } from "../lib/world.js"
 import * as Hex from "../lib/hex.js"
 
@@ -1920,8 +1921,7 @@ test("a rock breaks into shards, a shard knaps into a head, and a head on a bran
   // …and each shard knapped into a head
   assert.ok(sim.dispatch({ type: "craft", recipe: "cutter" }).ok, "the shard would not knap to an edge")
   assert.equal(have("cutter"), 1)
-  assert.equal(sim.canAct({ type: "craft", recipe: "cutter" }), false, "a second cutter while holding one (RULES 44)")
-  assert.equal(row("cutter").why, "you already carry a cutter")
+  assert.equal(row("cutter").why, null, "a second cutter is carried, not refused (RULES 77)")
   assert.ok(sim.dispatch({ type: "craft", recipe: "piercer" }).ok, "the shard would not knap to a point")
   assert.ok(sim.dispatch({ type: "craft", recipe: "crusher" }).ok, "the shard would not knap to a blunt face")
   assert.equal(have("shard"), 0, "three shards, three heads")
@@ -2496,10 +2496,7 @@ test("with a net, fish are hunted — and the hunt trains hunt, not gather", () 
     for (let i = 0; i < cords; i++) if (!s2.dispatch({ type: "craft", recipe: "cord" }).ok) twisted = false
     if (!twisted) continue
     if (!s2.dispatch({ type: "craft", recipe: "net" }).ok) continue
-    // ONE OF A KIND (RULES 44): a second net is refused, and says so; the
-    // upgrade is held up only by what it still needs (the net itself is here)
-    assert.equal(s2.canAct({ type: "craft", recipe: "net" }), false, "a second net was allowed")
-    assert.equal(s2.craftList().find(r => r.k === "net").why, "you already carry a net")
+    // the upgrade is held up only by what it still needs (the net itself is here)
     assert.match(s2.craftList().find(r => r.k === "fine net").why, /^needs (craft \d+|\d+ more)/, "the upgrade should wait on level or materials, not on the net")
     // out to the water with the net: board the raft (openWorld left it moored
     // at the harbour) and sail until a ready fish node is beside us
@@ -2652,7 +2649,7 @@ test("the helpers stock a kitchen and stand a skill at a level; a branch burns f
   }
   const next = sim.cookPlan({ [raw[FUEL_COOKS]]: 1 })
   assert.equal(next.burn, COOK_FUEL, "the branch is spent: the fire wants another")
-  assert.equal(next.why, `needs ${COOK_FUEL} more ${FUEL}`)
+  assert.equal(next.why, `needs ${COOK_FUEL} ${Object.keys(FUELS).join(" or ")}`)
   assert.ok(!sim.dispatch({ type: "cook", pot: { [raw[FUEL_COOKS]]: 1 } }).ok, "cooked on a dead fire")
   // stocked again — a branch among it — the whole pantry goes into one pot at 15
   assert.ok(sim.dispatch({ type: "stockPantry" }).ok)
@@ -2755,7 +2752,7 @@ test("the pot: a kind per cook level, a meal takes one of each, a branch burns, 
   assert.equal(sim.fuel(), FUEL_COOKS - 1, "the first cook spent one of the branch's cooks")
   const next = sim.cookPlan({ plants: 1 })
   assert.equal(next.burn, 0, "the fire wants no fuel while the last branch burns")
-  assert.notEqual(next.why, `needs ${COOK_FUEL} more ${FUEL}`, "…so a bare pack is no refusal")
+  assert.notEqual(next.why, `needs ${COOK_FUEL} ${Object.keys(FUELS).join(" or ")}`, "…so a bare pack is no refusal")
 
   // a dish is eaten like anything else, and is worth what its name says
   const dish = dishDef("cooked fruit + plants")

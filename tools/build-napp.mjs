@@ -21,8 +21,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const OUT = join(ROOT, "napp")
 // the game first, then the pages the playground frames (lib/cube.js PAGES)
 const PAGES = ["index.html", "guide.html", "clock.html", "world.html"]
-// what the launcher itself reads, beside the pages
-const ROOT_FILES = ["metadata.json"]
+// what the launcher itself reads, beside the pages — and the service worker
+// the game's page registers by name (the kept rules, see sw.js)
+const ROOT_FILES = ["metadata.json", "sw.js"]
 
 // every `from "…"` / `import "…"` / `import("…")` a module names, relative only
 // (nothing here resolves out of node_modules — the game is dependency-free)

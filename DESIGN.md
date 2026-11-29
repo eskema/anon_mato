@@ -488,8 +488,12 @@ that skills will stretch later:
   passes one gate on a FRESH sim and refuses on any mismatch: `SCHEMA` stamps
   the format, `RULES` stamps replay semantics and bumps on ANY change that
   alters what an old log replays to, and the angle, the key and the world key
-  must be this world's (dev-phase rule: mismatched saves reset, stashed under
-  `hex:save:rejected`, not destroyed). `hydrate()` re-dispatches every
+  must be this world's (a mismatched save is stashed under `hex:save:rejected`,
+  not destroyed). A save from OLDER RULES is salvaged rather than reset:
+  `salvageProgressive()` re-dispatches it under the current rules with full
+  validation, every move re-routed (its old `via` dropped), and keeps it up to
+  the first action they refuse — that one and everything after it go. Any other
+  mismatch starts fresh. `hydrate()` re-dispatches every
   action with full validation — the reference path the tests use. The game
   boots through `hydrateProgressive()`, which re-APPLIES the known-good log
   without re-deciding it (the same `run` as live play, only the `can` check
@@ -582,7 +586,7 @@ The works layer, all through the same day/reserve economy:
   ≤60 refill), so the clocks replay deterministically. You can't hoard — you use
   it or lose it.
 - **Carry** — items weigh (`RESOURCES/RECIPES[].weight`); capacity is
-  `CARRY_BASE + gather level + baskets`. The LOAD multiplies every step linearly
+  `CARRY_BASE + gather level + the worn basket`. The LOAD multiplies every step linearly
   up to 2× at a full pack — through the exact reserve, weight literally shortens
   reach. Full pack = no more picking up (hard cap): a bill heavier than your
   pack — a raft's, a bridge's — is ferried over several trips (see *Rivers*).
@@ -671,7 +675,7 @@ The works layer, all through the same day/reserve economy:
   the order it was put down, as much of each as still fits (a `take` can take
   `n` too).
 - **Carrying wants a real system (open).** Today capacity is one number — weight
-  against `CARRY_BASE + gather + baskets` — and that won't carry the game much
+  against `CARRY_BASE + gather + the worn basket` — and that won't carry the game much
   further. What's needed is at least TWO axes: **weight** (what you can bear)
   and **SIZE/bulk** (what you can physically hold at once), so that a bridge's
   worth of timber is not "heavy" but *unwieldy* — several trips because your arms
@@ -793,10 +797,12 @@ ingredient later), and every hunt pays more and spoils in a day.
 `attic/decisions.md`). A tool recipe names its KIND (`tool: "net"`) and its
 `speed`, the multiplier on the minutes of every take it serves. The crude tier
 is heavy and slow, the fine tier (craft 6) light and quick — what you carry and
-how fast you work are the whole difference. **One of a kind:** the fine tier
-REPLACES the crude one — the tool you carry is among the upgrade's needs and is
-consumed — and you carry one tool of a kind; crafting a second while you hold
-one is refused. The axe is optional (wood comes by hand, slowly); net, snare
+how fast you work are the whole difference. The fine tier REPLACES the crude
+one — the tool you carry is among the upgrade's needs and is consumed. **Worn
+and carried:** make as many of a kind as you like; of each kind (a tool's, or
+the basket) you WEAR one, the best you carry, and only what you wear works — the
+rest are carried, weight and nothing else, so a second basket adds no room. The
+pack shows what you wear on a row of its own. The axe is optional (wood comes by hand, slowly); net, snare
 and spear are required by what they hunt. **Stone is worked before it is
 used:** a rock is a lump — broken (2 min) it is three SHARDS, and a shard
 knapped (5 min) is a HEAD: the CUTTER, the tool roots and oysters ask for; the

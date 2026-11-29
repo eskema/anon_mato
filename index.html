@@ -65,6 +65,161 @@
 <body>
   <canvas id="stage"></canvas>
   <div id="loading" role="status" aria-live="polite"></div>
-  <script type="module" src="./lib/main.js"></script>
+  <script type="module">
+    // THE BOOT — picks WHICH game runs: the one in lib/, or the browser's kept
+    // copy of the whole game as it stood under older rules (sw.js keeps one per
+    // rules number, out of what this page loads, and answers it at lib@<n>/).
+    //
+    // A save is stamped with the rules it was played on. When that number is
+    // not today's and its kept game is there, the player chooses: keep playing
+    // on those rules — the kept game boots, and the save stays untouched by
+    // anything newer — or move to today's, where lib/ replays the save under
+    // the new rules and keeps what they allow. Staying is remembered until the
+    // rules move again; each new number asks once.
+    //
+    // A kept game is handed this same page and the same storage, so what it
+    // reads of either (#stage, #loading, the stored keys) has to stay readable.
+    import { RULES } from "./lib/sim.js"
+    import { KEYS } from "./lib/keys.js"
+
+    const NAME = "rules:" // sw.js's cache of rules n is NAME + n
+    const RETRY = KEYS.rulesKept + ":retry" // session only: one reload already spent reaching a kept game
+    const sw = navigator.serviceWorker
+    const watched = !!(sw && sw.controller) // sw.js saw this whole load, so it can be kept
+    if (sw) sw.register("./sw.js").catch(() => {})
+
+    const savedRules = () => {
+      try {
+        const raw = localStorage.getItem(KEYS.save)
+        return raw ? (JSON.parse(raw)?.world?.rules ?? null) : null
+      } catch {
+        return null
+      }
+    }
+    // the rules being stayed on: { number: the newest rules it was kept against }
+    const kept = () => {
+      try {
+        return JSON.parse(localStorage.getItem(KEYS.rulesKept)) || {}
+      } catch {
+        return {}
+      }
+    }
+    const keep = (r, on) => {
+      const k = kept()
+      if (on) k[r] = RULES
+      else delete k[r]
+      try {
+        localStorage.setItem(KEYS.rulesKept, JSON.stringify(k))
+      } catch {}
+    }
+    const lib = new URL("./lib/", location.href).href
+    const hasGame = async n => {
+      try {
+        return !!(await caches.match(lib + "main.js", { cacheName: NAME + n, ignoreVary: true }))
+      } catch {
+        return false
+      }
+    }
+
+    const loadEl = document.getElementById("loading")
+    const CSS = `
+      .rules-ask {
+        position: absolute; inset: 0;
+        display: grid; place-content: center; justify-items: center; gap: 24px;
+        padding: 24px; text-align: center; cursor: default;
+        font: 600 16px/24px var(--font); color: var(--surface);
+      }
+      .rules-ask p { margin: 0; max-width: 52ch; }
+      .rules-ask .held { opacity: 0.55; }
+      .rules-ask .cells { display: grid; grid-auto-flow: column; }
+      .rules-ask button {
+        box-sizing: border-box; min-height: 24px; margin: 0; padding: 0 5px 2px;
+        border: 2px solid var(--text); border-radius: 0;
+        background: var(--surface); color: var(--text);
+        font: 600 16px/18px var(--font); text-align: center; cursor: pointer;
+      }
+      .rules-ask button + button { margin-left: -2px; }
+      .rules-ask button:is(:hover, :focus-visible) { background: var(--text); color: var(--surface); outline: none; }
+    `
+    // a screen on the boot overlay; resolves with the button clicked (its data-pick), and takes itself down
+    const say = html =>
+      new Promise(done => {
+        const el = document.createElement("div")
+        el.className = "rules-ask"
+        el.innerHTML = `<style>${CSS}</style>${html}`
+        loadEl.append(el)
+        for (const b of el.querySelectorAll("button"))
+          b.onclick = () => {
+            el.remove()
+            done(b.dataset.pick)
+          }
+      })
+    const MOVING = `<p class="held">Moving replays your days under the new rules and keeps them up to the first thing those rules refuse.</p>`
+
+    // what this page loaded of lib/, as sw.js names it
+    const loaded = () =>
+      performance
+        .getEntriesByType("resource")
+        .map(e => e.name.split(/[?#]/)[0])
+        .filter(n => n.startsWith(lib))
+        .map(n => n.slice(lib.length))
+    // a kept game stays for as long as any stored save is stamped with its rules
+    const prune = async () => {
+      try {
+        const want = new Set([RULES])
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i)
+          if (!k || !k.startsWith(KEYS.save)) continue
+          try {
+            const n = JSON.parse(localStorage.getItem(k))?.world?.rules
+            if (n != null) want.add(n)
+          } catch {}
+        }
+        for (const name of await caches.keys()) if (name.startsWith(NAME) && !want.has(Number(name.slice(NAME.length)))) caches.delete(name)
+      } catch {}
+    }
+
+    const r = savedRules()
+    let stay = false
+    // …except a page following another save (?watch): this browser's own isn't the one shown
+    if (loadEl && r != null && r !== RULES && !new URLSearchParams(location.search).has("watch")) {
+      if (sw && (await hasGame(r)))
+        stay =
+          kept()[r] === RULES ||
+          (await say(
+            `<p>This game was played on rules ${r}. The rules are now ${RULES}.</p>
+             <div class="cells"><button data-pick="stay">keep playing on ${r}</button><button>move to ${RULES}</button></div>${MOVING}`
+          )) === "stay"
+      else if (kept()[r] != null)
+        // chosen to stay, and its game is gone from this browser: never moved without a click
+        await say(`<p>This game was kept on rules ${r}, but this browser no longer has that game.</p><div class="cells"><button>move to ${RULES}</button></div>${MOVING}`)
+      keep(r, stay)
+    }
+
+    if (!stay) {
+      await import("./lib/main.js")
+      if (watched && sw.controller) sw.controller.postMessage({ rules: RULES, files: loaded() })
+      setTimeout(prune, 5000)
+    } else if (!sw.controller) {
+      // a load sw.js isn't answering (a hard reload): once more, the ordinary way
+      let tried = true
+      try {
+        tried = !!sessionStorage.getItem(RETRY)
+        sessionStorage.setItem(RETRY, "1")
+      } catch {}
+      if (tried) say(`<p>The game kept for rules ${r} can't be reached from this page. Reload to try again.</p>`)
+      else sw.ready.then(() => location.reload())
+    } else {
+      try {
+        sessionStorage.removeItem(RETRY)
+      } catch {}
+      import(`./lib@${r}/main.js`).catch(e => {
+        // the kept game is broken: say so, and ask again on the next load
+        console.warn(`rules ${r} did not load:`, e)
+        keep(r, false)
+        say(`<p>The game kept for rules ${r} did not load. Reload to choose again.</p>`)
+      })
+    }
+  </script>
 </body>
 </html>
