@@ -61,11 +61,12 @@ for unbuilt features.
   flat minute, so clearing home spans several days — and clearing it (its 60
   non-centre tiles) is what earns the 61-minute budget you carry out the gate.
   Discoveries bank for the NEXT day.
-- **Day cycle.** You wake at 00:00 and spend your budget; the day ends when you
+- **Day cycle.** You wake at 00:00 (later once the budget passes 18 hours)
+  and spend your budget; the day ends when you
   lie down at a resting place, and only after a day in which you did
   something. Early on the budget is a few minutes, so you sleep almost the
   whole day, and the waking window grows on its own as the budget does. No
-  fixed sleep hours. The body adds two marks of its own: bed due 16 hours after
+  fixed sleep hours. The body adds two marks of its own: bed due 18 hours after
   waking, and no more than 3 hours from waking to the first meal (see *Player
   energy*).
 - **Time vs tiles are SEPARATE axes.** Time is one continuous clock; a
@@ -419,14 +420,17 @@ ferrying.
 The body's needs, on top of the time budget. Two base rules, both plain numbers
 that skills will stretch later:
 
-- **Bed is due 16 hours after waking** (`WAKE_CAP` — the day less the
-  `SLEEP_MIN` it owes): a due minute like the meal's, its own mark on the dial.
+- **Bed is due 18 hours after waking** (`WAKE_CAP` — the day less the 6 hours
+  of `SLEEP_MIN` it owes; 8 is the ideal, for the player to earn later): a due
+  minute like the meal's, its own mark on the dial.
   It is a marker, not a ceiling: the budget and what a meal can stretch a day to
   both run to the full day (`FREE_CAP`), and the reserve prices every trip
   against the nearest of budget, meal due and bed due, so it lands you at a
   resting place before bed exactly as before hunger. Nothing pushes the bed
-  pin yet. Nothing else about the day cycle moves — you still wake at 00:00 and
-  sleep whatever you don't spend.
+  pin yet. **The wake moves by itself**: every discovered minute of budget past
+  18 hours wakes you that much later the next day, up to 06:00 at a full day of
+  discovery (food doesn't count). The dial marks the day's start with a pin like
+  its end.
 - **Three hours from waking to the first meal** (`HUNGER_MAX`), and thereafter
   **a meal is worth its own time**. The MEAL CLOCK is a due minute: waking sets
   it `HUNGER_MAX` out, and every bite pushes it on by the food's own
