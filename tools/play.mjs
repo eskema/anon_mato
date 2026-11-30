@@ -21,7 +21,7 @@
 import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync, statSync, readdirSync } from "node:fs"
 import { deflateSync } from "node:zlib"
 import { randomBytes } from "node:crypto"
-import { createSim, worldKeyFor, RULES, STAT_NAMES, SPOT_C, SEED_ANGLE, RECIPES, BUILDS, PLANT_MIN, RAFT_NEEDS, RAFT_MIN, BRIDGE_NEEDS, BRIDGE_MIN, BIOME_YIELD, RESOURCES } from "../lib/sim.js"
+import { createSim, worldKeyFor, RULES, STAT_NAMES, SPOT_C, SEED_ANGLE, RECIPES, BUILDS, PLANT_MIN, RAFT_NEEDS, RAFT_MIN, KAYAK_NEEDS, KAYAK_MIN, KAYAK_LEVEL, BRIDGE_NEEDS, BRIDGE_MIN, BIOME_YIELD, RESOURCES } from "../lib/sim.js"
 import * as Hex from "../lib/hex.js"
 import { voiceOf } from "../lib/lore.js"
 
@@ -97,11 +97,11 @@ function look(sim) {
   const here = sim.typeNameAt(p)
   const where = sim.atBed() ? "at your BED (you may rest)" : sim.atRestSpot() ? "on a resting place, but not on its bed area" : ""
   out.push(
-    `YOU ${at(p)} ${land ? `${land.biome} elev ${land.elevation}` : here}${sim.onWater() ? (sim.aboard() ? " aboard the raft" : " wading") : ""}  ${where}`
+    `YOU ${at(p)} ${land ? `${land.biome} elev ${land.elevation}` : here}${sim.onWater() ? (sim.aboard() ? ` aboard the ${sim.riding()}` : " wading") : ""}  ${where}`
   )
   out.push(`way to the nearest bed (reserve) ${m(sim.returnCost())}`)
-  const raft = sim.raftAt()
-  if (raft && !sim.aboard()) out.push(`RAFT moored at ${at(raft)}`)
+  const moored = sim.boats().filter(b => !(sim.aboard() && b.at[0] === p[0] && b.at[1] === p[1]))
+  if (moored.length) out.push(`BOATS moored ${moored.map(b => `${b.kind} ${at(b.at)}`).join(" · ")}`)
   const board = sim.boardHexOf(p)
   if (board) {
     const found = sim.discovered().filter(t => Hex.equals(sim.boardHexOf(t) || [NaN], board)).length
@@ -217,6 +217,7 @@ function look(sim) {
   for (const b of sim.buildList()) if (!b.why && b.k !== "camp") can.push(`build ${b.k} (${m(b.cost)})`)
   for (const k of BUILDS["garden plot"].crops) if (sim.canAct({ type: "plant", item: k })) can.push(`plant ${k} ({"type":"plant","item":"${k}"}, ${m(PLANT_MIN)})`)
   if (sim.canAct({ type: "raft" })) can.push("raft")
+  if (sim.canAct({ type: "kayak" })) can.push("kayak")
   if (sim.canEnter && sim.canEnter()) can.push("enter")
   const close = sim.craftList().filter(r => r.why && !/needs craft/.test(r.why)).slice(0, 4)
   out.push(`CAN ${can.length ? can.join(" · ") : "nothing else"}`)
@@ -554,7 +555,7 @@ if (cmd === "new") {
   for (const [k, r] of Object.entries(RECIPES)) console.log(`- ${k}: craft ${r.level} · ${needs(r.needs)}${r.with ? ` · with ${[].concat(r.with).join("/")}` : ""} · ${r.min}m${r.site ? ` · on ${r.site}` : ""}`)
   console.log("\n## Builds\n")
   for (const [k, b] of Object.entries(BUILDS)) console.log(`- ${k}: build ${b.level} · ${needs(b.needs)}${b.crops ? ` · then plant one of ${b.crops.join("/")}` : ""} · ${b.min}m${b.home ? " · on a home tile" : b.river ? " · standing in a river" : ""}`)
-  console.log(`- raft: ${needs(RAFT_NEEDS)} · ${RAFT_MIN}m\n- bridge: ${needs(BRIDGE_NEEDS)} · ${BRIDGE_MIN}m`)
+  console.log(`- raft: ${needs(RAFT_NEEDS)} · ${RAFT_MIN}m · standing in water\n- kayak: build ${KAYAK_LEVEL} · ${needs(KAYAK_NEEDS)} · ${KAYAK_MIN}m · standing in water\n- bridge: ${needs(BRIDGE_NEEDS)} · ${BRIDGE_MIN}m`)
   console.log("\n## What the land yields\n")
   for (const [b, ys] of Object.entries(BIOME_YIELD)) console.log(`- ${b}: ${ys.join(", ")}`)
   console.log("\n## Resources (weight · minutes to take · food minutes · tool)\n")

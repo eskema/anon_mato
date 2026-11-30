@@ -1,5 +1,5 @@
 import { circle, line, arc, poly, path, polar, n } from "../fv.mjs"
-import { P, g, lens, body, bez, samp, curve, tan, unit, add, rotv, taper, laid, sine, swell } from "../fv3.mjs"
+import { P, g, lens, body, bez, samp, curve, tan, unit, add, rotv, taper, laid, sine, swell, ellPts } from "../fv3.mjs"
 import { blobD, mirror, PELT, driedFish, driedHaunch } from "../fv4.mjs"
 export const family = "build4"
 
@@ -25,6 +25,15 @@ export const icons = {
         for (let k = -2; k <= 1; k++) o += circle("f", ...add(add([0, 0], d, s), e, (k + 0.5) * sp), 0.055)
       }
       return o
+    })() },
+  kayak: { title: "kayak", concept: "the hull from above, a long pointed lens in ink on the raft's own slant, its cockpit cut in paper, the double paddle laid across it",
+    svg: (() => {
+      const d = [0.848, -0.53], e = [0.53, 0.848], at = (u, v) => add(add([0, 0], d, u), e, v), rot = Math.atan2(d[1], d[0]) * 180 / Math.PI
+      const r = (rot + 76) * Math.PI / 180, q = [Math.cos(r), Math.sin(r)], c = at(0.26, 0), A = add(c, q, -0.66), B = add(c, q, 0.66)
+      const blade = (p, s) => lens("f", ...add(p, q, s * -0.24), ...add(p, q, s * 0.06), 0.085)
+      const pit = at(-0.12, 0)
+      return lens("f", ...at(-0.86, 0), ...at(0.86, 0), 0.2) + poly("p", P(ellPts(pit[0], pit[1], 0.18, 0.08, rot, 0, 360, 48))) +
+        taper("p", ...A, ...B, 0.1, 0.1, "none") + path("s", `M${Pt(add(c, q, -0.5))}L${Pt(add(c, q, 0.5))}`) + blade(A, -1) + blade(B, 1)
     })() },
   camp: { title: "camp", concept: "a lean shelter of poles, thatched in rows, its mouth dark, and the fire kept in front of it",
     svg: (() => {

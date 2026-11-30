@@ -63,6 +63,12 @@ watching, under the board, while those actions play. Write one for every call.
   from a bank and can only leave the way you came, unless you build a
   **raft** (`{"type":"raft"}`, standing in water) or a **bridge**
   (`{"type":"bridge","to":[q,r]}`, standing in the river, to the far bank).
+- Boats stay where you leave them, and you can build as many as you like.
+  Wade onto a boat's tile to board it (the best one, if two lie there), and it
+  comes along as you move over water. A raft step costs twice the water's
+  price. The **kayak** (`{"type":"kayak"}`, standing in water, build 3:
+  branches 4, leather 2, rope 1, 60 minutes) steps at the water's own price,
+  feels deep water less, and halves the price of a scout made from it.
 - Every board but home has a **figure** at its centre who can teach you
   skills (`{"type":"learn","skill":"…"}` beside them, about an hour per
   lesson). Twelve of them are masters.
@@ -90,7 +96,7 @@ watching, under the board, while those actions play. Write one for every call.
   (`{"type":"craft","recipe":"firewood"}`). Build a fire out where you hunt and
   the catch is a dish the same day.
 - Rope shoes (`craft`, two rope and two cord): worn like the basket, they take
-  a tenth off every step you take on foot (not the raft's).
+  a tenth off every step you take on foot (not a boat's).
 - An edge (the cutter, the axe or the knife) digs roots and prises oysters.
   The knife (craft 3: a cutter, a branch and a cord) is an edge, and with it on
   you every cook and every craft takes three quarters of its time.
